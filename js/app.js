@@ -405,7 +405,7 @@ async function viewRecipe(id) {
       </section>
 
       ${r.inventory ? `<section class="block"><h2 class="block-title">инвентарь</h2><ul class="inv">${r.inventory.split('\n').map((l) => l.replace(/^\s*[•·*-]\s*/, '').trim()).filter(Boolean).map((l) => `<li>${esc(l)}</li>`).join('')}</ul></section>` : ''}
-      ${getSteps(r).length ? `<section class="block"><h2 class="block-title">технология</h2><a class="btn small ghost big-steps" href="#/recipe/${r.id}/cook">${Icons.play} Крупно, по шагам</a>${stepsViewHTML(r)}</section>` : ''}
+      ${getSteps(r).length ? `<section class="block"><h2 class="block-title">технология</h2><a class="btn small ghost big-steps" href="#/recipe/${r.id}/cook">${Icons.play} Крупно, по шагам</a><div id="stepsBox">${stepsViewHTML(r, null, st.k || 1)}</div></section>` : ''}
       ${r.notes ? `<section class="block"><div class="paper-note">${Doodles.pencil()}<p>${nl2br(r.notes)}</p></div></section>` : ''}
       ${history}
       ${r.source ? `<p class="source">Источник: ${/^https?:\/\//.test(r.source) ? `<a href="${esc(r.source)}" target="_blank" rel="noopener">${esc(r.source)}</a>` : esc(r.source)}</p>` : ''}
@@ -423,6 +423,8 @@ async function viewRecipe(id) {
         $('#kLabel', root).textContent = Math.abs(st.k - 1) > 1e-9 ? `×${fmtAmount(st.k)}` : '';
       }
       $('#ingList', root).innerHTML = ingListHTML(r, st);
+      const sb = $('#stepsBox', root);
+      if (sb) { sb.innerHTML = stepsViewHTML(r, null, st.k || 1); Photos.hydrate(sb); }
     };
     draw();
     const si = $('#scaleInput', root);
@@ -1380,6 +1382,7 @@ window.addEventListener('hashchange', render);
   try { added = await addStarterRecipes(); } catch (e) { console.warn(e); }
   try { await migrateRecipes(); } catch (e) { console.warn(e); }
   try { added += await addBanoffeeParty(); } catch (e) { console.warn(e); }
+  try { await fixStepHeaders(); } catch (e) { console.warn(e); }
   await render();
   if (added) toast(`В тетрадь добавлено ${added} ${plural(added, 'рецепт', 'рецепта', 'рецептов')}`);
   Updater.init();

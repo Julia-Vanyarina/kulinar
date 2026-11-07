@@ -4,7 +4,7 @@
 // Шаги рецепта: [{type: 'step'|'group', text, photo}]
 function parseStepsText(text) {
   return String(text || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => (
-    /:$/.test(l) && l.length < 70
+    /:$/.test(l) && l.length < 120
       ? { type: 'group', text: l.replace(/:$/, '') }
       : { type: 'step', text: l.replace(/^\d+[.)]\s*/, ''), photo: null }
   ));
@@ -41,15 +41,79 @@ function timerButtons(text, title, sessionId) {
 }
 
 // Шаги для просмотра рецепта (с фото и кнопками таймера)
-function stepsViewHTML(r, sessionId) {
+/* ---------- Сколько чего класть: продукты прямо в шагах ---------- */
+const GENERIC_NOUNS = ['масса', 'смесь', 'основа', 'начинка', 'заготовка'];
+const ADJ_END = /(ый|ий|ой|ая|яя|ое|ее|ые|ие|ую|юю|ого|его|ому|ему|ым|им|ых|их)$/;
+function stepWords(text) {
+  return String(text).toLowerCase().replace(/ё/g, 'е').replace(/\([^)]*\)/g, ' ').split(/[^a-zа-я]+/).filter((w) => w.length >= 3);
+}
+function nounWords(text) {
+  const all = stepWords(text);
+  const nouns = all.filter((w) => !ADJ_END.test(w));
+  return nouns.length ? nouns : all;
+}
+// «сливки» ~ «сливок», «масса» ~ «массу», но «масло» ≠ «массу»
+function sameWord(a, b) {
+  let c = 0;
+  while (c < a.length && c < b.length && a[c] === b[c]) c++;
+  const m = Math.min(a.length, b.length);
+  // «крем» ≠ «креманки»: слова не должны сильно отличаться по длине
+  return Math.abs(a.length - b.length) <= 3 && c >= Math.max(3, m - 2) && (m < 5 || c >= 4);
+}
+// Какой группе ингредиентов соответствует этап шагов («Мягкая карамель:» → «Мягкая карамель»)
+function matchGroup(groups, stageTitle) {
+  if (!stageTitle) return null;
+  const sw = stepWords(stageTitle).filter((w) => w.length >= 4);
+  let best = null, bestScore = 0;
+  for (const g of groups) {
+    if (!g.title) continue;
+    const gw = stepWords(g.title).filter((w) => w.length >= 4);
+    const score = gw.filter((w) => sw.some((x) => sameWord(w, x))).length;
+    if (score > bestScore) { best = g; bestScore = score; }
+  }
+  return best;
+}
+// Продукты, которые упоминаются в шаге, с количеством (с учётом пересчёта k)
+function makeStepIngredients(r, k = 1) {
+  const groups = parseIngredients(r.ingredients);
+  const all = sumIngredients([{ groups }]);
+  return (stageTitle, text) => {
+    const g = matchGroup(groups, stageTitle);
+    const pool = g ? sumIngredients([{ groups: [g] }]) : all;
+    const tw = nounWords(text);
+    const all2 = stepWords(text);
+    return pool.filter((it) => {
+      if (it.amount == null) return false;
+      const nouns = nounWords(it.name);
+      const hit = nouns.filter((w) => tw.some((x) => sameWord(w, x)));
+      if (!hit.length) return false;
+      // «Желатиновая масса»: общее слово «масса» не считается — нужно и «желатиновую»
+      if (hit.every((w) => GENERIC_NOUNS.includes(w))) {
+        const adj = stepWords(it.name).filter((w) => !nouns.includes(w));
+        return adj.some((w) => all2.some((x) => sameWord(w, x)));
+      }
+      return true;
+    })
+      .map((it) => ({ name: it.name, qty: fmtQty(it.amount * k, it.unit) }));
+  };
+}
+function stepIngHTML(list) {
+  if (!list || !list.length) return '';
+  return `<div class="step-ings">${list.map((it) => `<span><b>${esc(it.qty)}</b> ${esc(it.name.toLowerCase())}</span>`).join('')}</div>`;
+}
+
+function stepsViewHTML(r, sessionId, k = 1) {
   const items = getSteps(r);
   if (!items.length) return '';
+  const ingFor = makeStepIngredients(r, k);
   let n = 0;
+  let stage = '';
   return `<ol class="steps">${items.map((s) => {
-    if (s.type === 'group') { n = 0; return `<li class="step-h">${esc(s.text)}</li>`; }
+    if (s.type === 'group') { n = 0; stage = s.text; return `<li class="step-h">${esc(s.text)}</li>`; }
     n++;
     const t = timerButtons(s.text, r.title, sessionId);
     return `<li class="step"><span class="step-n">${n}</span><div class="step-body"><p>${esc(s.text)}</p>
+      ${stepIngHTML(ingFor(stage, s.text))}
       ${t ? `<div class="timer-row">${t}</div>` : ''}
       ${s.photo ? `<img class="step-ph" data-photo="${esc(s.photo)}" data-act="zoom" alt="">` : ''}</div></li>`;
   }).join('')}</ol>`;
@@ -240,6 +304,7 @@ async function viewCook(id) {
     flat.push({ ...s, group });
   }
   const groups = scaleGroups(parseIngredients(r.ingredients), k);
+  const ingFor = makeStepIngredients(r, k);
   const cook = state.cook && state.cook.id === id ? state.cook : (state.cook = { id, i: 0, tab: flat.length ? 'steps' : 'ings', crossed: [] });
 
   const html = `${topbar(`#/recipe/${id}`, `<span class="cook-title">${esc(r.title)}</span>`)}
@@ -274,6 +339,7 @@ async function viewCook(id) {
         <p class="cook-count">Шаг ${cook.i + 1} из ${flat.length}${s.group ? ` · ${esc(s.group)}` : ''}</p>
         <div class="cook-step" id="cookStep">
           <p>${esc(s.text)}</p>
+          ${stepIngHTML(ingFor(s.group, s.text)).replace('step-ings', 'step-ings big')}
           ${t ? `<div class="timer-row big">${t}</div>` : ''}
           ${s.photo ? `<img class="cook-ph" data-photo="${esc(s.photo)}" data-act="zoom" alt="">` : ''}
         </div>

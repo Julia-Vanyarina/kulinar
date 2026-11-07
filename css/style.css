@@ -790,3 +790,10 @@ button.heart .ic { width: 30px; height: 30px; }
 .cover-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0 4px; }
 .cover-pick button { padding: 0; border: 0; border-radius: 18px; overflow: hidden; aspect-ratio: 1; box-shadow: var(--shadow); cursor: pointer; background: var(--card); }
 .cover-pick img { width: 100%; height: 100%; object-fit: cover; }
+
+/* ===== v1.14: продукты в шагах ===== */
+.step-ings { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.step-ings span { display: inline-flex; align-items: baseline; gap: 4px; padding: 4px 10px; border-radius: 999px; background: linear-gradient(135deg, #FFE9F1, #F1E8FF); font-size: 13px; color: var(--ink-2); }
+.step-ings b { color: var(--ink); font-weight: 800; }
+.step-ings.big { margin-top: 14px; }
+.step-ings.big span { font-size: 16px; padding: 7px 14px; }

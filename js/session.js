@@ -190,6 +190,7 @@ async function viewSession(id) {
       const active = x.status === 'active';
       const check = Icons.plus.replace('M12 5v14M5 12h14', 'M5 12l5 5 9-10');
       let n = 0;
+      const ingFor = makeStepIngredients(recipe, x.k || 1);
       body.innerHTML = `
         <div class="step-progress">
           <div class="sp-text"><b>${pr.done === pr.total ? 'Все шаги готовы!' : `Готово ${pr.done} из ${pr.total}`}</b>${pr.next ? `<span>Дальше: ${esc(pr.next.text)}</span>` : ''}</div>
@@ -213,6 +214,7 @@ async function viewSession(id) {
               return `<li class="step ${on ? 'on' : ''}" data-step="${esc(s.key)}">
                 <span class="step-n">${on ? check : n}</span>
                 <div class="step-body"><p>${esc(s.text)}</p>
+                  ${on ? '' : stepIngHTML(ingFor(st.title, s.text))}
                   ${t && !on ? `<div class="timer-row">${t}</div>` : ''}
                   ${s.photo ? `<img class="step-ph" data-photo="${esc(s.photo)}" data-act="zoom" alt="">` : ''}</div>
               </li>`;

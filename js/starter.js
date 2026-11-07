@@ -287,7 +287,8 @@ const BANOFFEE_PARTY = {
 Часть крема переложить в мешок с круглой насадкой 1 см.
 Банановая начинка — строго перед сборкой. Если собираешь двумя партиями по 10 штук, делай начинку тоже двумя порциями: 375 г бананов + половина карамели.
 Нарезать бананы слайсами и перемешать с карамелью.
-Сборка (на одну креманку, удобно ставить её на весы и обнулять перед каждым слоем):
+Сборка одной креманки:
+Поставить креманку на весы и обнулять их перед каждым слоем.
 20 г крамбла на дно, слегка разровнять.
 70 г банановой начинки.
 20 г крамбла сверху, разровнять.
@@ -333,4 +334,18 @@ async function addBanoffeeParty() {
   }
   await DB.setMeta('starter_banoffee_party_1_13', true);
   return added;
+}
+
+// v1.14: длинные заголовки этапов («…:»), которые раньше попали в шаги, делаем этапами
+async function fixStepHeaders() {
+  if (await DB.getMeta('mig_step_headers_1_14', false)) return;
+  for (const r of await DB.all('recipes')) {
+    if (!Array.isArray(r.stepItems)) continue;
+    let changed = false;
+    for (const it of r.stepItems) {
+      if (it.type === 'step' && /:$/.test(it.text || '') && it.text.length < 120 && !it.photo) { it.type = 'group'; it.text = it.text.replace(/:$/, ''); changed = true; }
+    }
+    if (changed) { r.steps = stepsToText(r.stepItems); await DB.put('recipes', r); }
+  }
+  await DB.setMeta('mig_step_headers_1_14', true);
 }
