@@ -797,3 +797,14 @@ button.heart .ic { width: 30px; height: 30px; }
 .step-ings b { color: var(--ink); font-weight: 800; }
 .step-ings.big { margin-top: 14px; }
 .step-ings.big span { font-size: 16px; padding: 7px 14px; }
+
+/* v1.16 — общая тетрадь */
+#shareCard textarea { width: 100%; resize: none; font: inherit; font-size: 14px; word-break: break-all; }
+.by-line { margin: 10px 0 0; font-size: 12.5px; color: var(--ink-3, #9a8f9c); }
+.log-list { list-style: none; margin: 0 0 12px; padding: 0; max-height: 62vh; overflow-y: auto; }
+.log-day { margin: 14px 0 4px; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3, #9a8f9c); }
+.log-day:first-child { margin-top: 0; }
+.log-item { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 1.4; }
+.log-time { flex: none; width: 40px; color: var(--ink-3, #9a8f9c); font-variant-numeric: tabular-nums; }
+.log-title { font-weight: 700; }
+.chip-btn { display: inline-block; margin: 6px 0 0; padding: 4px 11px; border: 0; border-radius: 999px; background: rgba(255,255,255,.75); box-shadow: inset 0 0 0 1px var(--line); font: inherit; font-size: 12.5px; font-weight: 800; color: var(--ink-2); cursor: pointer; }

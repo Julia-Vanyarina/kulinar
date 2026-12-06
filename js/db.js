@@ -56,11 +56,12 @@ const changed = (store) => { if (isSynced(store) && DB.onChange) DB.onChange(sto
 
 const DB = {
   onChange: null,
+  me: '',   // имя в общей тетради — кто правил запись
   all: (store) => _tx(store, 'readonly', (s) => s.getAll()),
   keys: (store) => _tx(store, 'readonly', (s) => s.getAllKeys()),
   get: (store, key) => _tx(store, 'readonly', (s) => s.get(key)),
   async put(store, value) {
-    if (isSynced(store)) value._u = Date.now();
+    if (isSynced(store)) { value._u = Date.now(); if (DB.me) value._by = DB.me; }
     const r = await _tx(store, 'readwrite', (s) => s.put(value));
     changed(store);
     return r;
@@ -81,7 +82,7 @@ const DB = {
   },
   async putMany(store, values) {
     const now = Date.now();
-    if (isSynced(store)) for (const v of values) v._u = now;
+    if (isSynced(store)) for (const v of values) { v._u = now; if (DB.me) v._by = DB.me; }
     await DB.rawPutMany(store, values);
     changed(store);
   },

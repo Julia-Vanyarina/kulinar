@@ -4,6 +4,14 @@
    Если удалить рецепт, он не вернётся. */
 const STARTER_KEY = 'starterRecipes_1_3';
 
+// Постоянный id для рецептов из обновлений: в общей тетради у всех участников
+// получится одна и та же запись, а не по копии с каждого телефона.
+function starterId(title) {
+  let h = 5381;
+  for (const ch of String(title)) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0;
+  return 'st-' + h.toString(36);
+}
+
 const STARTER_RECIPES = [
   {
     title: 'Банановый трайфл с карамелью (баноффи)',
@@ -141,7 +149,7 @@ async function addStarterRecipes() {
   const now = Date.now();
   for (const [i, r] of STARTER_RECIPES.entries()) {
     if (existing.has(r.title.toLowerCase())) continue;
-    await DB.put('recipes', { ...r, id: uid(), photos: [], created: now, updated: now - i });
+    await DB.put('recipes', { ...r, id: starterId(r.title), photos: [], created: now, updated: now - i });
     added++;
   }
   await DB.setMeta(STARTER_KEY, true);
@@ -329,7 +337,7 @@ async function addBanoffeeParty() {
   // 2) Вариация на 20 креманок
   if (!all.some((r) => r.title === BANOFFEE_PARTY_TITLE)) {
     const now = Date.now();
-    await DB.put('recipes', { ...BANOFFEE_PARTY, stepItems: parseStepsText(BANOFFEE_PARTY.steps), id: uid(), photos: [], created: now, updated: now + 1 });
+    await DB.put('recipes', { ...BANOFFEE_PARTY, stepItems: parseStepsText(BANOFFEE_PARTY.steps), id: starterId(BANOFFEE_PARTY.title), photos: [], created: now, updated: now + 1 });
     added++;
   }
   await DB.setMeta('starter_banoffee_party_1_13', true);
@@ -348,4 +356,77 @@ async function fixStepHeaders() {
     if (changed) { r.steps = stepsToText(r.stepItems); await DB.put('recipes', r); }
   }
   await DB.setMeta('mig_step_headers_1_14', true);
+}
+
+// v1.15: «Наполеон на сметане» — рецепт Ани
+const NAPOLEON = {
+  title: 'Наполеон на сметане (рецепт Ани)',
+  category: 'Выпечка',
+  time: '',
+  yieldCount: 8,
+  yieldUnit: 'порц.',
+  fav: true,
+  ingredients: `Тесто
+Яичные желтки — 6 шт
+Сметана — 12 ст. л.
+Сахар — 2,5 ст. л.
+Соль — 0,5 ч. л.
+Сода — 1 ч. л.
+Мука — 450 г (примерно, сколько возьмёт тесто)
+
+Крем
+Яичные белки — 6 шт
+Сахар — 250 г (по вкусу)
+Вода — 80 мл (только для крема на сиропе)
+Сметана — 450 г (можно больше, до 3 упаковок)`,
+  inventory: `Духовка
+Противни (удобно 2, чтобы менять)
+Пергамент — 8 листов, на каждый корж свой
+Скалка
+Вилка
+Миксер
+Сотейник для сиропа
+Термометр (для крема на сиропе)
+Миски
+Нож для обрезки коржей`,
+  steps: `Подготовка:
+Взять самые свежие яйца (не старше недели). Очень тщательно вымыть и протереть скорлупу водкой.
+Аккуратно разделить яйца: желтки — в тесто, белки — в крем.
+Тесто и коржи:
+Смешать желтки, сметану, сахар, соль и соду.
+Подсыпать муку, пока тесто не станет тугим и не перестанет липнуть к рукам. Слишком много муки не добавлять.
+Убрать тесто в холодильник минимум на 30 минут, а лучше на час, чтобы оно отдохнуло.
+Разогреть духовку до 180 °C. Разделить тесто на 8 частей и для каждого коржа подготовить свой лист пергамента.
+Тонко раскатать кусочек прямо на пергаменте (при перекладывании тесто рвётся), чуть меньше размера противня. Неровные края не страшны, потом их можно обрезать.
+Наколоть вилкой, чтобы корж не пузырился.
+Печь каждый корж 6–7 минут, пока не станет золотистым. Пока печётся один, раскатывать следующий и менять противни.
+Обрезать остывшие коржи по одному размеру.
+Крем, вариант 1 — с сахаром:
+Взбить белки с сахаром до пышной массы. Это самый простой вариант, но белки в нём остаются сырыми.
+Крем, вариант 2 — с сиропом (Аня советует его, он безопаснее):
+Сварить сироп из сахара и воды до 118–120 °C.
+Взбивать белки, тонкой струйкой вливая горячий сироп, чтобы они немного проварились.
+Крем — добавить сметану:
+Вмешать в белки сметану. Если крем жидковатый, это нормально: так коржи лучше пропитаются. Загуститель можно добавить по желанию.
+Сборка:
+Промазать кремом каждый корж и собрать торт.
+Оставить пропитываться в холодильнике на несколько часов, лучше на ночь.`,
+  notes: `Рецепт Ани.
+Проверить при готовке: количество муки, количество сахара для крема, пропорции сиропа (варить до ~118–120 °C) и время пропитки — эти цифры дописаны примерно.
+Третий вариант крема, без белков: сметана со сгущёнкой.
+Печь удобнее вдвоём: один раскатывает, другой меняет противни.`,
+  source: 'Аня'
+};
+
+async function addNapoleon() {
+  if (await DB.getMeta('starter_napoleon_1_15', false)) return 0;
+  const all = await DB.all('recipes');
+  let added = 0;
+  if (!all.some((r) => /наполеон на сметане/i.test(r.title || ''))) {
+    const now = Date.now();
+    await DB.put('recipes', { ...NAPOLEON, stepItems: parseStepsText(NAPOLEON.steps), id: starterId(NAPOLEON.title), photos: [], created: now, updated: now });
+    added++;
+  }
+  await DB.setMeta('starter_napoleon_1_15', true);
+  return added;
 }

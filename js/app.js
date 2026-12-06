@@ -408,6 +408,7 @@ async function viewRecipe(id) {
       ${getSteps(r).length ? `<section class="block"><h2 class="block-title">технология</h2><a class="btn small ghost big-steps" href="#/recipe/${r.id}/cook">${Icons.play} Крупно, по шагам</a><div id="stepsBox">${stepsViewHTML(r, null, st.k || 1)}</div></section>` : ''}
       ${r.notes ? `<section class="block"><div class="paper-note">${Doodles.pencil()}<p>${nl2br(r.notes)}</p></div></section>` : ''}
       ${history}
+      ${byLine(r)}
       ${r.source ? `<p class="source">Источник: ${/^https?:\/\//.test(r.source) ? `<a href="${esc(r.source)}" target="_blank" rel="noopener">${esc(r.source)}</a>` : esc(r.source)}</p>` : ''}
 
       <div class="actions">
@@ -1177,6 +1178,8 @@ async function viewSettings() {
       <p class="hint">Обновление меняет только само приложение. Рецепты, фото и меню остаются в телефоне.</p>
     </section>
 
+    ${await shareCardHTML()}
+
     <section class="card">
       <h2 class="card-title">Резервная копия</h2>
       <p class="muted">${last ? `Последняя: ${esc(fmtDateTime(last))}` : 'Копию ещё не сохраняли'}</p>
@@ -1217,6 +1220,7 @@ async function viewSettings() {
     <p class="footer-sign">${Doodles.cheers()}<span>кулинарная тетрадь · v${esc(self.APP_VERSION)}</span></p>`;
 
   const bind = (root) => {
+    bindShareCard(root);
     root.addEventListener('click', async (e) => {
       const act = e.target.closest('[data-act]');
       if (!act) return;
@@ -1224,6 +1228,16 @@ async function viewSettings() {
       if (a === 'check-update') { act.disabled = true; await Updater.check(false); act.disabled = false; }
       if (a === 'backup') backupSheet();
       if (a === 'prices') pricesSheet();
+      if (a === 'wipe' && DB.me) {
+        if (!(await ask('Ты в общей тетради. Удалить данные только с этого телефона? Сначала телефон выйдет из общей тетради — у остальных всё останется.', 'Выйти и удалить', true))) return;
+        await Share.disconnect();
+        for (const s of ['recipes', 'finds', 'notes', 'menu', 'photos', 'places', 'holidays', 'prices', 'shopstate', 'sessions', 'tombs']) await DB.rawClear(s);
+        await Timers.loadSessions();
+        Photos.resetCache();
+        toast('Данные удалены с этого телефона');
+        rerender();
+        return;
+      }
       if (a === 'wipe') {
         if (!(await ask('Удалить все рецепты, находки, места, праздники, заметки, меню и фото из телефона? Вернуть можно только из резервной копии.', 'Да, удалить'))) return;
         if (!(await ask('Точно? Это действие нельзя отменить.', 'Удалить всё'))) return;
@@ -1248,6 +1262,7 @@ async function viewSettings() {
       const file = e.target.files[0];
       e.target.value = '';
       if (!file) return;
+      if (DB.me) { toast('Ты в общей тетради — восстановление из копии заменило бы её у всех. Сначала выйди из общей тетради.'); return; }
       try {
         const obj = await Backup.read(file);
         const c = obj.counts || {};
@@ -1378,11 +1393,13 @@ window.addEventListener('hashchange', render);
   try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) { /* */ }
   if (!location.hash) history.replaceState(null, '', '#/recipes');
   Timers.load();
+  try { await Share.init(); } catch (e) { console.warn(e); }
   let added = 0;
   try { added = await addStarterRecipes(); } catch (e) { console.warn(e); }
   try { await migrateRecipes(); } catch (e) { console.warn(e); }
   try { added += await addBanoffeeParty(); } catch (e) { console.warn(e); }
   try { await fixStepHeaders(); } catch (e) { console.warn(e); }
+  try { added += await addNapoleon(); } catch (e) { console.warn(e); }
   await render();
   if (added) toast(`В тетрадь добавлено ${added} ${plural(added, 'рецепт', 'рецепта', 'рецептов')}`);
   Updater.init();
