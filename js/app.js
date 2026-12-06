@@ -408,7 +408,7 @@ async function viewRecipe(id) {
       ${getSteps(r).length ? `<section class="block"><h2 class="block-title">технология</h2><a class="btn small ghost big-steps" href="#/recipe/${r.id}/cook">${Icons.play} Крупно, по шагам</a><div id="stepsBox">${stepsViewHTML(r, null, st.k || 1)}</div></section>` : ''}
       ${r.notes ? `<section class="block"><div class="paper-note">${Doodles.pencil()}<p>${nl2br(r.notes)}</p></div></section>` : ''}
       ${history}
-      ${byLine(r)}
+      ${typeof byLine === 'function' ? byLine(r) : ''}
       ${r.source ? `<p class="source">Источник: ${/^https?:\/\//.test(r.source) ? `<a href="${esc(r.source)}" target="_blank" rel="noopener">${esc(r.source)}</a>` : esc(r.source)}</p>` : ''}
 
       <div class="actions">
@@ -1178,7 +1178,7 @@ async function viewSettings() {
       <p class="hint">Обновление меняет только само приложение. Рецепты, фото и меню остаются в телефоне.</p>
     </section>
 
-    ${await shareCardHTML()}
+    ${typeof shareCardHTML === 'function' ? await shareCardHTML() : ''}
 
     <section class="card">
       <h2 class="card-title">Резервная копия</h2>
@@ -1220,7 +1220,7 @@ async function viewSettings() {
     <p class="footer-sign">${Doodles.cheers()}<span>кулинарная тетрадь · v${esc(self.APP_VERSION)}</span></p>`;
 
   const bind = (root) => {
-    bindShareCard(root);
+    if (typeof bindShareCard === 'function') bindShareCard(root);
     root.addEventListener('click', async (e) => {
       const act = e.target.closest('[data-act]');
       if (!act) return;
@@ -1228,7 +1228,7 @@ async function viewSettings() {
       if (a === 'check-update') { act.disabled = true; await Updater.check(false); act.disabled = false; }
       if (a === 'backup') backupSheet();
       if (a === 'prices') pricesSheet();
-      if (a === 'wipe' && DB.me) {
+      if (a === 'wipe' && DB.me && typeof Share !== 'undefined') {
         if (!(await ask('Ты в общей тетради. Удалить данные только с этого телефона? Сначала телефон выйдет из общей тетради — у остальных всё останется.', 'Выйти и удалить', true))) return;
         await Share.disconnect();
         for (const s of ['recipes', 'finds', 'notes', 'menu', 'photos', 'places', 'holidays', 'prices', 'shopstate', 'sessions', 'tombs']) await DB.rawClear(s);
@@ -1305,26 +1305,26 @@ async function backupSheet() {
 const routes = [
   [/^#\/recipes$/, () => viewRecipes(), 'recipes', 'recipes'],
   [/^#\/recipe\/new$/, () => viewRecipeEdit(null), 'recipes', 'recipe-edit'],
-  [/^#\/recipe\/(\w+)\/edit$/, (m) => viewRecipeEdit(m[1]), 'recipes', 'recipe-edit'],
-  [/^#\/recipe\/(\w+)\/cook$/, (m) => viewCook(m[1]), 'recipes'],
-  [/^#\/session\/(\w+)$/, (m) => viewSession(m[1]), 'recipes', 'session'],
-  [/^#\/recipe\/(\w+)$/, (m) => viewRecipe(m[1]), 'recipes', 'recipe'],
+  [/^#\/recipe\/([\w-]+)\/edit$/, (m) => viewRecipeEdit(m[1]), 'recipes', 'recipe-edit'],
+  [/^#\/recipe\/([\w-]+)\/cook$/, (m) => viewCook(m[1]), 'recipes'],
+  [/^#\/session\/([\w-]+)$/, (m) => viewSession(m[1]), 'recipes', 'session'],
+  [/^#\/recipe\/([\w-]+)$/, (m) => viewRecipe(m[1]), 'recipes', 'recipe'],
   [/^#\/finds$/, () => viewFinds(), 'finds', 'finds'],
   [/^#\/find\/new$/, () => viewFindEdit(null), 'finds'],
-  [/^#\/find\/(\w+)\/edit$/, (m) => viewFindEdit(m[1]), 'finds'],
-  [/^#\/find\/(\w+)$/, (m) => viewFind(m[1]), 'finds'],
+  [/^#\/find\/([\w-]+)\/edit$/, (m) => viewFindEdit(m[1]), 'finds'],
+  [/^#\/find\/([\w-]+)$/, (m) => viewFind(m[1]), 'finds'],
   [/^#\/menu$/, () => viewMenu(), 'menu', 'menu'],
   [/^#\/places$/, () => viewPlaces(), 'finds', 'places'],
   [/^#\/place\/new$/, () => viewPlaceEdit(null), 'finds'],
-  [/^#\/place\/(\w+)\/edit$/, (m) => viewPlaceEdit(m[1]), 'finds'],
-  [/^#\/place\/(\w+)$/, (m) => viewPlace(m[1]), 'finds'],
+  [/^#\/place\/([\w-]+)\/edit$/, (m) => viewPlaceEdit(m[1]), 'finds'],
+  [/^#\/place\/([\w-]+)$/, (m) => viewPlace(m[1]), 'finds'],
   [/^#\/holidays$/, () => viewHolidays(), 'menu', 'holidays'],
   [/^#\/holiday\/new$/, () => viewHolidayEdit(null), 'menu'],
-  [/^#\/holiday\/(\w+)\/edit$/, (m) => viewHolidayEdit(m[1]), 'menu'],
-  [/^#\/holiday\/(\w+)$/, (m) => viewHoliday(m[1]), 'menu', 'holiday'],
+  [/^#\/holiday\/([\w-]+)\/edit$/, (m) => viewHolidayEdit(m[1]), 'menu'],
+  [/^#\/holiday\/([\w-]+)$/, (m) => viewHoliday(m[1]), 'menu', 'holiday'],
   [/^#\/notes$/, () => viewNotes(), 'notes', 'notes'],
   [/^#\/note\/new$/, () => viewNoteEdit(null), 'notes'],
-  [/^#\/note\/(\w+)$/, (m) => viewNoteEdit(m[1]), 'notes'],
+  [/^#\/note\/([\w-]+)$/, (m) => viewNoteEdit(m[1]), 'notes'],
   [/^#\/settings$/, () => viewSettings(), 'settings']
 ];
 
@@ -1393,7 +1393,7 @@ window.addEventListener('hashchange', render);
   try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) { /* */ }
   if (!location.hash) history.replaceState(null, '', '#/recipes');
   Timers.load();
-  try { await Share.init(); } catch (e) { console.warn(e); }
+  try { if (typeof Share !== 'undefined') await Share.init(); } catch (e) { console.warn(e); }
   let added = 0;
   try { added = await addStarterRecipes(); } catch (e) { console.warn(e); }
   try { await migrateRecipes(); } catch (e) { console.warn(e); }
