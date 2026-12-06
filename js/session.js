@@ -415,9 +415,13 @@ async function viewSession(id) {
         x.note = ($('#sNote', body) || {}).value ? $('#sNote', body).value.trim() : x.note;
         await save();
         await Timers.loadSessions();
-        if (r && (x.photos || []).length) { coverAfterFinish(r, x); return; }
-        toast('Готовка завершена');
-        location.hash = r ? `#/recipe/${r.id}` : '#/recipes';
+        const after = () => {
+          if (r && (x.photos || []).length) { coverAfterFinish(r, x); return; }
+          toast('Готовка завершена');
+          location.hash = r ? `#/recipe/${r.id}` : '#/recipes';
+        };
+        if (r && typeof rateSheet === 'function') { rateSheet(r, x, after); return; }
+        after();
       }
       if (a === 'reopen') { x.status = 'active'; await save(); await Timers.loadSessions(); rerender(); }
       if (a === 'del-session') {
@@ -523,15 +527,18 @@ async function activeStripHTML() {
 // «Мои приготовления» в рецепте
 async function historyHTML(r) {
   const list = (await recipeSessions(r.id)).filter((x) => x.status === 'done' || (x.photos || []).length);
-  if (!list.length) return '';
+  const rated = typeof ratingsHTML === 'function' ? ratingsHTML(r, new Set(list.map((x) => x.id))) : '';
+  if (!list.length && !rated) return '';
   const photos = list.flatMap((x) => (x.photos || []).map((p) => ({ p, x })));
   const times = list.filter((x) => x.status === 'done').length;
   return `<section class="block">
-    <h2 class="block-title">мои приготовления</h2>
-    <p class="muted small">${times ? `Готовила ${times} ${plural(times, 'раз', 'раза', 'раз')}` : ''}${photos.length ? ` · ${photos.length} фото` : ''}</p>
+    <h2 class="block-title">приготовления и оценки</h2>
+    ${rated}
+    <p class="muted small">${times ? `Я готовила ${times} ${plural(times, 'раз', 'раза', 'раз')}` : ''}${photos.length ? ` · ${photos.length} фото` : ''}</p>
     ${photos.length ? `<div class="hist-photos">${photos.map(({ p, x }) => `<figure><img data-photo="${esc(p)}" data-act="zoom" alt=""><figcaption>${esc(fmtDay(isoOf(new Date(x.finished || x.started)), { day: 'numeric', month: 'short', year: '2-digit' }))}</figcaption></figure>`).join('')}</div>` : ''}
     <ul class="hist-list">${list.map((x) => `<li><a href="#/session/${x.id}"><b>${esc(fmtDay(isoOf(new Date(x.finished || x.started)), { day: 'numeric', month: 'long', year: 'numeric' }))}</b>
       <span>${x.target ? `${fmtAmount(x.target)} ${esc(r.yieldUnit || 'порц.')}${x.portion ? ` по ${fmtAmount(x.portion)} ${esc(r.portionUnit || 'мл')}` : ''}` : ''}${(x.photos || []).length ? ` · ${(x.photos || []).length} фото` : ''}${x.status === 'active' ? ' · в работе' : ''}</span>
+      ${x.rating && x.rating.taste ? `<span>вкус ${starsHTML(x.rating.taste)}</span>` : ''}
       ${x.note ? `<i>${esc(x.note)}</i>` : ''}</a></li>`).join('')}</ul>
   </section>`;
 }

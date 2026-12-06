@@ -72,7 +72,7 @@ const MouseHelper = {
     for (const s of ['recipes', 'finds', 'notes', 'places', 'holidays']) total += (await DB.all(s)).length;
     if (total < 3) return null;
     const days = last ? Math.floor((Date.now() - last) / 864e5) : -1;
-    return days === -1 || days >= 14 ? days : null;
+    return days === -1 || days >= 7 ? days : null;
   },
 
   // Выбор сообщения для экрана

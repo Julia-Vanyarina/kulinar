@@ -256,7 +256,7 @@ async function backupReminder() {
   for (const s of ['recipes', 'finds', 'notes', 'places', 'holidays']) total += (await DB.all(s)).length;
   if (total < 3) return '';
   const days = last ? Math.floor((Date.now() - last) / 864e5) : null;
-  if (days !== null && days < 14) return '';
+  if (days !== null && days < 7) return '';
   return `<div class="banner backup"><div><b>${days === null ? 'Копии ещё не было' : `Копия была ${days} ${plural(days, 'день', 'дня', 'дней')} назад`}</b><span>Сохрани файл, чтобы рецепты не потерялись.</span></div><a class="btn small ghost" href="#/settings">Сохранить</a></div>`;
 }
 
@@ -308,6 +308,7 @@ async function viewRecipes() {
         ${meta ? `<p class="rc-meta">${esc(meta)}</p>` : ''}
       </div>
       ${r.fav ? `<span class="rc-fav">${Icons.starFill}</span>` : ''}
+      ${r._private && DB.me ? `<span class="rc-lock" title="Только у меня">${Icons.lock}</span>` : ''}
     </a>`;
   }).join('');
 
@@ -379,8 +380,10 @@ async function viewRecipe(id) {
   const running = (await activeSessions()).find((x) => x.recipeId === r.id);
   const noQty = parseIngredients(r.ingredients).flatMap((g) => g.items).filter((it) => it.amount == null && !LOOSE_ITEM.test(it.name)).length;
   const history = await historyHTML(r);
+  const confBanner = DB.me && typeof conflictBannerHTML === 'function' ? await conflictBannerHTML('recipes', r.id) : '';
   const html = `${topbar('#/recipes', right)}
     <article class="detail">
+      ${confBanner}
       ${galleryHTML(r.photos, r.id)}
       ${r.category ? `<p class="eyebrow">${esc(r.category)}</p>` : ''}
       <h1 class="detail-title">${esc(r.title)}</h1>
@@ -582,6 +585,8 @@ async function viewRecipeEdit(id) {
       <label class="field"><span>Заметки</span><textarea name="notes" rows="3" placeholder="Что получилось, что поменять в следующий раз">${esc(v.notes)}</textarea></label>
       <label class="field"><span>Источник</span><input name="source" value="${esc(v.source)}" placeholder="Курс, книга или ссылка"></label>
       <label class="check"><input type="checkbox" name="fav" ${v.fav ? 'checked' : ''}><span>${Icons.star} В избранное</span></label>
+      ${DB.me ? `<label class="check"><input type="checkbox" name="private" ${v._private ? 'checked' : ''}><span>${Icons.lock} Только у меня</span></label>
+      <p class="hint" style="margin-top:-4px">Рецепт не попадёт в общую тетрадь — его видишь только ты. Снимешь отметку — он станет общим.</p>` : ''}
 
       <div class="actions sticky">
         <button class="btn" type="submit">Сохранить</button>
@@ -683,6 +688,7 @@ async function viewRecipeEdit(id) {
         updated: Date.now()
       };
       rec.steps = stepsToText(rec.stepItems);
+      if (f.private && typeof setRecipePrivate === 'function') await setRecipePrivate(rec, f.private.checked);
       await DB.put('recipes', rec);
       await activeEditor.commit();
       await stepEditor.commit();
@@ -729,7 +735,7 @@ function addToMenuSheet(recipe) {
 
 async function addMenuItem(date, item) {
   const day = (await DB.get('menu', date)) || { date, items: [] };
-  day.items.push({ id: uid(), ...item });
+  day.items.push({ ...item, id: item.id || uid() });
   day.items.sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
   await DB.put('menu', day);
 }
@@ -745,7 +751,7 @@ async function viewMenu() {
   const totalItems = days.reduce((n, d) => n + (d ? d.items.length : 0), 0);
 
   const dayHTML = (date, day, i) => {
-    const items = day ? day.items : [];
+    const items = day ? [...day.items].sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot)) : [];
     return `<section class="day ${date === today ? 'today' : ''}">
       <header class="day-head"><h3>${esc(fmtDay(date, { weekday: 'long' }))}</h3><span>${esc(fmtDay(date, { day: 'numeric', month: 'long' }))}</span>${date === today ? '<em class="script">сегодня</em>' : ''}</header>
       ${items.length ? `<ul class="day-items">${items.map((it) => {
@@ -769,7 +775,8 @@ async function viewMenu() {
       <button class="iconbtn" data-week="7" aria-label="Позже">${Icons.right}</button>
     </div>
     <div class="row-btns tight">
-      <button class="btn" data-act="shop" ${totalItems ? '' : 'disabled'}>${Icons.cart} Покупки</button>
+      <button class="btn" data-act="shop">${Icons.cart} Покупки</button>
+      <button class="btn ghost" data-act="copy-week">${Icons.copy} Скопировать</button>
       <button class="btn ghost" data-act="clear-week" ${totalItems ? '' : 'disabled'}>Очистить</button>
     </div>
     <div class="days">${dates.map((d, i) => dayHTML(d, days[i], i)).join('')}</div>`;
@@ -785,6 +792,7 @@ async function viewMenu() {
       const act = e.target.closest('[data-act]');
       if (!act) return;
       if (act.dataset.act === 'shop') shoppingSheet(dates, rmap);
+      if (act.dataset.act === 'copy-week') copyMenuSheet(state.menuStart);
       if (act.dataset.act === 'clear-week') {
         if (!(await ask(`Очистить меню на ${range}?`, 'Очистить'))) return;
         for (const d of dates) await DB.del('menu', d);
@@ -850,7 +858,9 @@ async function menuItemSheet(date, mid, rmap) {
     <label class="field"><span>День</span><input type="date" id="miDate" value="${date}"></label>
     <div class="field"><span>Когда</span>${chipsHTML(SLOTS.map((s) => [s, s]), it.slot, 'slot')}</div>
     <label class="field"><span>Порций</span><input id="miServ" type="number" inputmode="decimal" step="any" min="0" value="${it.servings ?? ''}"></label>
-    <div class="row-btns"><button class="btn ghost danger-text" data-del>${Icons.trash} Убрать</button><button class="btn" data-save>Сохранить</button></div>`;
+    <div class="quick-days">${[-1, 1, 2].map((n) => `<button type="button" class="chip" data-shift="${n}">${n < 0 ? '← на день раньше' : n === 1 ? 'на завтра →' : 'через день →'}</button>`).join('')}</div>
+    <div class="row-btns"><button class="btn ghost" data-copy>${Icons.copy} Копия сюда</button><button class="btn" data-save>Перенести / сохранить</button></div>
+    <button class="btn ghost danger-text wide" data-del>${Icons.trash} Убрать из меню</button>`;
   openSheet(html, (s) => {
     let slot = it.slot;
     const ck = $('[data-cook]', s);
@@ -865,6 +875,20 @@ async function menuItemSheet(date, mid, rmap) {
       if (d.items.length) await DB.put('menu', d); else await DB.del('menu', date);
     };
     $('[data-del]', s).onclick = async () => { await removeFromDay(); closeSheet(); rerender(); };
+    s.addEventListener('click', (e) => {
+      const sh = e.target.closest('[data-shift]');
+      if (sh) { $('#miDate', s).value = addDays(date, +sh.dataset.shift); $$('[data-shift]', s).forEach((b) => b.classList.toggle('on', b === sh)); }
+    });
+    $('[data-copy]', s).onclick = async () => {
+      const newDate = $('#miDate', s).value || date;
+      const serv = parseFloat(($('#miServ', s).value || '').replace(',', '.'));
+      const textIn = $('#miText', s);
+      if (newDate === date && slot === it.slot) { toast('Выбери другой день или приём пищи для копии'); return; }
+      await addMenuItem(newDate, { ...it, id: undefined, slot, servings: isNaN(serv) ? null : serv, text: textIn ? textIn.value.trim() || it.text : it.text });
+      closeSheet();
+      toast(`Копия — ${fmtDay(newDate, { weekday: 'long', day: 'numeric', month: 'long' })}`);
+      rerender();
+    };
     $('[data-save]', s).onclick = async () => {
       const newDate = $('#miDate', s).value || date;
       const serv = parseFloat(($('#miServ', s).value || '').replace(',', '.'));
@@ -899,35 +923,81 @@ async function showShoppingList(sources, free, note, listKey = 'default') {
   const list = sumIngredients(sources);
   const stKey = 'shop:' + listKey;
   const st = (await DB.get('shopstate', stKey)) || { key: stKey, checked: [], home: [] };
-  const save = () => DB.put('shopstate', st);
+  const save = () => DB.put('shopstate', { ...st, checked: [...st.checked], home: [...st.home] });
+  let dmap = await deptMap();
+  let extra = await extraList();
+  const open = new Set();          // раскрытые строки: «из каких рецептов» и выбор отдела
+  const folded = new Set();        // свёрнутые отделы
   const qty = (e) => (e.amount != null ? fmtQty(e.amount, e.unit) : '');
-  const row = (e, home) => `<li data-k="${esc(e.key)}" class="${home ? 'at-home' : ''}">
+  const deptOf = (e) => { const d = dmap[deptKey(e.name)]; return d === undefined ? guessDept(e.name) : d; };
+  const row = (e, home) => `<li data-k="${esc(e.key)}" class="${home ? 'at-home' : ''} ${open.has(e.key) ? 'open' : ''}">
       <label><input type="checkbox" ${st.checked.includes(e.key) ? 'checked' : ''} ${home ? 'disabled' : ''}><span class="shop-n">${esc(e.name)}</span><span class="shop-a">${esc(qty(e))}</span></label>
+      <button type="button" class="shop-more" data-more="${esc(e.key)}" aria-label="Подробнее">⋯</button>
       <button type="button" class="shop-home" data-home="${esc(e.key)}" aria-label="${home ? 'Вернуть в список' : 'Есть дома'}">${home ? Icons.cart : Icons.home}</button>
+      ${open.has(e.key) ? `<div class="shop-info">
+        ${e.from && e.from.size ? `<p>Для: ${esc([...e.from].join(', '))}</p>` : ''}
+        <label>Отдел <select data-dept="${esc(e.name)}">${DEPTS.map((d, i) => `<option value="${i}" ${deptOf(e) === i ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></label>
+      </div>` : ''}
     </li>`;
   const draw = (s) => {
     const buy = list.filter((e) => !st.home.includes(e.key));
     const have = list.filter((e) => st.home.includes(e.key));
+    const byDept = DEPTS.map((d, i) => [i, d, buy.filter((e) => deptOf(e) === i)]).filter((x) => x[2].length);
+    const ex = extra.items;
     $('#shopBody', s).innerHTML = `
-      ${buy.length ? `<ul class="shop">${buy.map((e) => row(e, false)).join('')}</ul>` : '<p class="muted">Всё уже есть дома — покупать ничего не нужно.</p>'}
+      ${buy.length ? byDept.map(([i, d, items]) => {
+        const left = items.filter((e) => !st.checked.includes(e.key)).length;
+        return `<section class="dept ${folded.has(i) ? 'folded' : ''}"><button type="button" class="dept-h" data-fold="${i}"><span>${esc(d)}</span><small>${left ? left : '✓'}</small></button>
+          ${folded.has(i) ? '' : `<ul class="shop">${items.map((e) => row(e, false)).join('')}</ul>`}</section>`;
+      }).join('') : list.length ? '<p class="muted">Всё уже есть дома — покупать ничего не нужно.</p>' : ''}
+      <section class="dept extra"><div class="dept-h"><span>Ещё купить — не для меню</span><small>${ex.filter((i) => !i.done).length || ''}</small></div>
+        ${ex.length ? `<ul class="shop">${ex.map((i) => `<li data-x="${i.id}"><label><input type="checkbox" data-xdone ${i.done ? 'checked' : ''}><span class="shop-n">${esc(i.text)}</span>${i.from ? `<span class="shop-a">${esc(i.from)}</span>` : ''}</label><button type="button" class="shop-home" data-xdel aria-label="Убрать">${Icons.x}</button></li>`).join('')}</ul>` : ''}
+        <form class="extra-add" data-xadd><input placeholder="Например: губки, фольга, кофе" enterkeyhint="done"><button class="btn small" type="submit">${Icons.plus}</button></form>
+        ${ex.some((i) => i.done) ? '<button type="button" class="btn ghost small" data-xclear>Убрать купленное</button>' : ''}
+      </section>
       ${have.length ? `<p class="pick-label">Есть дома (${have.length})</p><ul class="shop home-list">${have.map((e) => row(e, true)).join('')}</ul>` : ''}
       ${free.length ? `<p class="muted small">Без рецепта: ${esc(free.join(', '))}</p>` : ''}`;
   };
   const html = `<h3 class="sheet-title">Список покупок</h3>
-    <p class="muted small">${esc(note)} Нажми ${Icons.home.replace('class="ic"', 'class="ic inline"')}, если продукт уже есть дома. Отметки сохраняются.</p>
-    <div id="shopBody">${list.length ? '' : '<p class="muted">В рецептах нет ингредиентов.</p>'}</div>
+    <p class="muted small">${esc(note)} Продукты разложены по отделам магазина; ⋯ — для каких блюд и сменить отдел. ${Icons.home.replace('class="ic"', 'class="ic inline"')} — уже есть дома.</p>
+    <div id="shopBody"></div>
     <div class="row-btns"><button class="btn ghost" data-reset>Сбросить отметки</button><button class="btn" data-copy>${Icons.copy} Скопировать</button></div>`;
   openSheet(html, (s) => {
-    if (list.length) draw(s);
-    s.addEventListener('change', (e) => {
+    draw(s);
+    s.addEventListener('change', async (e) => {
+      const sel = e.target.closest('[data-dept]');
+      if (sel) { await setDept(sel.dataset.dept, +sel.value); dmap = await deptMap(); draw(s); toast('Запомнила отдел'); return; }
+      const xi = e.target.closest('[data-xdone]');
+      if (xi) {
+        const id = xi.closest('[data-x]').dataset.x;
+        extra = await extraList();
+        extra.items = extra.items.map((i) => (i.id === id ? { ...i, done: xi.checked } : i));
+        await DB.put('shopstate', extra); draw(s); return;
+      }
       const li = e.target.closest('li[data-k]');
       if (!li || e.target.type !== 'checkbox') return;
       const k = li.dataset.k;
       st.checked = st.checked.filter((x) => x !== k);
       if (e.target.checked) st.checked.push(k);
       save();
+      draw(s);
     });
-    s.addEventListener('click', (e) => {
+    s.addEventListener('submit', async (e) => {
+      const f = e.target.closest('[data-xadd]');
+      if (!f) return;
+      e.preventDefault();
+      const inp = $('input', f);
+      if (await addExtra(inp.value)) { extra = await extraList(); draw(s); setTimeout(() => { const i2 = $('[data-xadd] input', s); if (i2) i2.focus(); }, 0); }
+      else inp.value = '';
+    });
+    s.addEventListener('click', async (e) => {
+      const fo = e.target.closest('[data-fold]');
+      if (fo) { const i = +fo.dataset.fold; if (folded.has(i)) folded.delete(i); else folded.add(i); draw(s); return; }
+      const mo = e.target.closest('[data-more]');
+      if (mo) { const k = mo.dataset.more; if (open.has(k)) open.delete(k); else open.add(k); draw(s); return; }
+      const xd = e.target.closest('[data-xdel]');
+      if (xd) { const id = xd.closest('[data-x]').dataset.x; extra = await extraList(); extra.items = extra.items.filter((i) => i.id !== id); await DB.put('shopstate', extra); draw(s); return; }
+      if (e.target.closest('[data-xclear]')) { extra = await extraList(); extra.items = extra.items.filter((i) => !i.done); await DB.put('shopstate', extra); draw(s); return; }
       const hb = e.target.closest('[data-home]');
       if (hb) {
         const k = hb.dataset.home;
@@ -940,7 +1010,11 @@ async function showShoppingList(sources, free, note, listKey = 'default') {
     $('[data-reset]', s).onclick = () => { st.checked = []; st.home = []; save(); draw(s); toast('Отметки сброшены'); };
     $('[data-copy]', s).onclick = async () => {
       const buy = list.filter((e) => !st.home.includes(e.key) && !st.checked.includes(e.key));
-      const text = buy.map((e) => `${e.name}${e.amount != null ? ' — ' + qty(e) : ''}`).join('\n') + (free.length ? `\n\nБез рецепта: ${free.join(', ')}` : '');
+      const parts = DEPTS.map((d, i) => [d, buy.filter((e) => deptOf(e) === i)]).filter((x) => x[1].length)
+        .map(([d, items]) => `${d}:\n${items.map((e) => `• ${e.name}${e.amount != null ? ' — ' + qty(e) : ''}`).join('\n')}`);
+      const ex = extra.items.filter((i) => !i.done).map((i) => `• ${i.text}`);
+      if (ex.length) parts.push(`Ещё купить:\n${ex.join('\n')}`);
+      const text = parts.join('\n\n') + (free.length ? `\n\nБез рецепта: ${free.join(', ')}` : '');
       try { await navigator.clipboard.writeText(text); toast('Скопировано то, что осталось купить'); }
       catch (err) { if (navigator.share) navigator.share({ text }).catch(() => {}); }
     };
@@ -949,7 +1023,10 @@ async function showShoppingList(sources, free, note, listKey = 'default') {
 
 /* ===================== Находки из магазинов ===================== */
 async function viewFinds() {
-  const all = (await DB.all('finds')).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  const sortBy = state.findSort || 'new';
+  const all = (await DB.all('finds')).sort(sortBy === 'rating'
+    ? (a, b) => (b.rating || 0) - (a.rating || 0) || (b.updated || 0) - (a.updated || 0)
+    : (a, b) => (b.created || b.updated || 0) - (a.created || a.updated || 0));
   const cats = [...new Set(all.map((f) => f.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
   const cards = all.map((f, i) => {
     const s = [f.name, f.shop, f.category, f.comment].join(' ').toLowerCase();
@@ -965,10 +1042,14 @@ async function viewFinds() {
     ${segNav(FINDS_NAV, '#/finds')}
     ${all.length ? `${searchHTML('Название, магазин…')}
       ${chipsHTML([['all', 'Все'], ['fav', '★ Любимое'], ...cats.map((c) => [c, esc(c)])], 'all', 'f')}
+      <div class="sort-row"><span>Сначала:</span><button type="button" class="chip ${sortBy === 'new' ? 'on' : ''}" data-fsort="new">новые</button><button type="button" class="chip ${sortBy === 'rating' ? 'on' : ''}" data-fsort="rating">с лучшей оценкой</button></div>
       <div class="fgrid">${cards}</div><p class="no-results" hidden>Ничего не нашлось</p>`
     : emptyHTML(Doodles.cheese(), 'Здесь будут находки', 'Сфотографируй вкусный сырок или хлеб из магазина, чтобы не забыть, где он продаётся.')}
     <a class="fab" href="#/find/new" aria-label="Новая находка">${Icons.plus}</a>`;
-  return { html, bind: (root) => bindListFilter(root, 'f') };
+  return { html, bind: (root) => {
+    bindListFilter(root, 'f');
+    root.addEventListener('click', (e) => { const b = e.target.closest('[data-fsort]'); if (b) { state.findSort = b.dataset.fsort; rerender(); } });
+  } };
 }
 
 async function viewFind(id) {
@@ -987,12 +1068,13 @@ async function viewFind(id) {
         ${f.rating ? hearts(f.rating) : ''}
       </div>
       ${f.comment ? `<section class="block"><div class="paper-note">${Doodles.pencil()}<p>${nl2br(f.comment)}</p></div></section>` : ''}
-      <div class="actions"><button class="btn ghost danger-text" data-act="delete">${Icons.trash} Удалить</button></div>
+      <div class="actions"><button class="btn" data-act="to-list">${Icons.cart} В список покупок</button><button class="btn ghost danger-text" data-act="delete">${Icons.trash} Удалить</button></div>
     </article>`;
   const bind = (root) => root.addEventListener('click', async (e) => {
     const act = e.target.closest('[data-act]');
     if (!act) return;
     if (act.dataset.act === 'fav') { f.fav = !f.fav; f.updated = Date.now(); await DB.put('finds', f); rerender(); }
+    if (act.dataset.act === 'to-list') toast(await addExtra(f.name, f.shop) ? 'Добавлено в «Ещё купить» — в меню → Покупки' : 'Уже есть в списке покупок');
     if (act.dataset.act === 'delete') {
       if (!(await ask(`Удалить «${f.name}»?`))) return;
       await Photos.removeMany(f.photos || []);
@@ -1146,6 +1228,7 @@ async function viewNoteEdit(id) {
 async function viewSettings() {
   const [recipes, finds, notes, menu, photos, places, holidays] = await Promise.all(['recipes', 'finds', 'notes', 'menu', 'photos', 'places', 'holidays'].map((s) => DB.all(s)));
   const last = await DB.getMeta('lastBackup', 0);
+  const undo = await Backup.undoInfo();
   let est = '';
   try {
     if (navigator.storage && navigator.storage.estimate) {
@@ -1185,7 +1268,10 @@ async function viewSettings() {
       <p class="muted">${last ? `Последняя: ${esc(fmtDateTime(last))}` : 'Копию ещё не сохраняли'}</p>
       <button class="btn wide" data-act="backup">${Icons.download} Сохранить копию</button>
       <label class="btn ghost wide">${Icons.upload} Восстановить из файла<input type="file" accept="application/json,.json" hidden id="restoreIn"></label>
-      <p class="hint">Копия — один файл .json со всеми рецептами, находками, местами, праздниками, заметками, меню и фото. Сохрани его в «Файлы» или на Яндекс Диск.</p>
+      <p class="hint">Копия — один файл .json со всеми рецептами, находками, местами, праздниками, заметками, меню и фото. Сохрани его в «Файлы» или на Яндекс Диск. Перед восстановлением файл проверяется, а текущие данные сохраняются — восстановление можно отменить.</p>
+      ${undo ? `<div class="undo-box"><p><b>Данные до восстановления сохранены</b> (${esc(fmtDateTime(undo.at))}: ${undo.counts.recipes} рецептов, ${undo.counts.photos} фото)</p>
+        <button class="btn ghost wide" data-act="undo-restore">${Icons.refresh} Вернуть как было до восстановления</button>
+        <button class="btn ghost small" data-act="drop-undo">Больше не нужно — удалить</button></div>` : ''}
     </section>
 
     <section class="card">
@@ -1227,6 +1313,13 @@ async function viewSettings() {
       const a = act.dataset.act;
       if (a === 'check-update') { act.disabled = true; await Updater.check(false); act.disabled = false; }
       if (a === 'backup') backupSheet();
+      if (a === 'drop-undo') { if (await ask('Удалить сохранённые данные «до восстановления»? Текущие данные не изменятся.', 'Удалить')) { await Backup.dropUndo(); rerender(); } }
+      if (a === 'undo-restore') {
+        if (DB.me) { toast('Ты в общей тетради — сначала выйди из неё, иначе старые данные заменят общие у всех'); return; }
+        if (!(await ask('Вернуть данные, какими они были до восстановления из копии? Текущие данные заменятся.', 'Вернуть', false))) return;
+        try { const miss = await Backup.undo(); state.scale = {}; toast(miss.length ? 'Вернула, но не всё: ' + miss.join(', ') : 'Вернула как было'); } catch (err) { toast(err.message); }
+        rerender();
+      }
       if (a === 'prices') pricesSheet();
       if (a === 'wipe' && DB.me && typeof Share !== 'undefined') {
         if (!(await ask('Ты в общей тетради. Удалить данные только с этого телефона? Сначала телефон выйдет из общей тетради — у остальных всё останется.', 'Выйти и удалить', true))) return;
@@ -1267,12 +1360,14 @@ async function viewSettings() {
         const obj = await Backup.read(file);
         const c = obj.counts || {};
         const when = obj.exportedAt ? fmtDateTime(Date.parse(obj.exportedAt)) : 'неизвестно когда';
-        const ok = await ask(`Копия от ${when}: ${c.recipes ?? '?'} рецептов, ${c.finds ?? '?'} находок, ${c.notes ?? '?'} заметок, ${c.places ?? 0} мест, ${c.holidays ?? 0} праздников, ${c.photos ?? '?'} фото. Текущие данные заменятся на данные из копии.`, 'Восстановить', false);
+        const ok = await ask(`Копия от ${when} проверена, она читается: ${c.recipes} рецептов, ${c.finds} находок, ${c.notes} заметок, ${c.places} мест, ${c.holidays} праздников, ${c.menu} дней меню, ${c.photos} фото. Текущие данные заменятся на данные из копии — но перед этим я сохраню их, и всё можно будет вернуть.`, 'Восстановить', false);
         if (!ok) return;
+        toast('Сохраняю текущие данные…');
+        await Backup.snapshot();
         toast('Восстанавливаю…');
-        await Backup.restore(obj);
+        const miss = await Backup.restore(obj);
         state.scale = {};
-        toast('Готово — данные восстановлены');
+        toast(miss.length ? `Восстановлено не всё (${miss.join(', ')}). Можно вернуть как было в «Ещё»` : `Готово: ${c.recipes} рецептов и ${c.photos} фото на месте`);
         rerender();
       } catch (err) { toast(err.message); }
     });

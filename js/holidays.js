@@ -39,7 +39,7 @@ async function viewHolidays() {
     ${segNav(MENU_NAV, '#/holidays')}
     ${all.length ? `
       ${upcoming.length ? `<div class="hlist">${upcoming.map(card).join('')}</div>` : ''}
-      ${past.length ? `<h2 class="block-title small-gap">прошедшие</h2><div class="hlist past">${past.map(card).join('')}</div>` : ''}`
+      ${past.length ? `<details class="past-box"><summary class="block-title small-gap">прошедшие · ${past.length}</summary><div class="hlist past">${past.map(card).join('')}</div></details>` : ''}`
     : emptyHTML(Doodles.cake(), 'Праздников пока нет', 'Создай праздник, собери меню по разделам и отправь друзьям красивую картинку.')}
     <a class="fab" href="#/holiday/new" aria-label="Новый праздник">${Icons.plus}</a>`;
   return { html };
